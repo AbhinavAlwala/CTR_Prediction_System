@@ -1,0 +1,152 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ctr-prediction
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ctr-api
+  namespace: ctr-prediction
+  labels:
+    app: ctr-api
+    component: inference
+spec:
+  replicas: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: ctr-api
+  template:
+    metadata:
+      labels:
+        app: ctr-api
+        component: inference
+    spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values:
+                        - ctr-api
+                topologyKey: kubernetes.io/hostname
+      containers:
+        - name: ctr-api
+          image: ${DOCKER_REGISTRY}/ctr-api:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8080
+              protocol: TCP
+          env:
+            - name: ENV
+              value: "production"
+            - name: MLFLOW_TRACKING_URI
+              valueFrom:
+                configMapKeyRef:
+                  name: mlflow-config
+                  key: tracking_uri
+            - name: MODEL_NAME
+              value: "ctr_prediction"
+            - name: MODEL_VERSION
+              value: "latest"
+          resources:
+            requests:
+              cpu: "2"
+              memory: "4Gi"
+            limits:
+              cpu: "4"
+              memory: "8Gi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          volumeMounts:
+            - name: model-cache
+              mountPath: /app/model_cache
+          securityContext:
+            readOnlyRootFilesystem: false
+            runAsNonRoot: true
+            runAsUser: 1000
+      volumes:
+        - name: model-cache
+          emptyDir:
+            sizeLimit: "10Gi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ctr-api-service
+  namespace: ctr-prediction
+  labels:
+    app: ctr-api
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8080
+      targetPort: 8080
+      name: http
+  selector:
+    app: ctr-api
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ctr-api-hpa
+  namespace: ctr-prediction
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ctr-api
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 75
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mlflow-config
+  namespace: ctr-prediction
+data:
+  tracking_uri: "http://mlflow-service.mlflow:5000"
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ctr-api-pdb
+  namespace: ctr-prediction
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: ctr-api

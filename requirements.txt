@@ -1,0 +1,28 @@
+# AdRank CTR Prediction — CPU/CI requirements
+# Lightweight set for GitHub Actions (no CUDA, no PySpark)
+# Install with: pip install -r requirements.txt
+
+# Core ML
+numpy>=1.26,<2.0
+pandas>=2.1
+scikit-learn>=1.4
+xgboost>=2.0
+lightgbm>=4.3
+scipy>=1.12
+imbalanced-learn>=0.12
+
+# Serving
+fastapi>=0.109
+uvicorn[standard]>=0.27
+pydantic>=2.5
+
+# Data
+pyarrow>=14.0
+pyyaml>=6.0
+
+# MLOps (optional, no server needed for tests)
+mlflow>=2.10
+
+# Testing
+pytest>=8.0
+pytest-cov>=4.1

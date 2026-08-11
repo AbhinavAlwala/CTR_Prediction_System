@@ -1,0 +1,73 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyc
+*.pyd
+*.pyo
+.Python
+*.so
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Pytest / coverage
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+.tox/
+
+# Model weights & binaries (large / derived artifacts)
+*.pkl
+*.bin
+*.pt
+*.pth
+*.onnx
+*.h5
+*.cbm
+
+# Training run output directories
+runs/
+
+# Synthetic / processed data (generated, not checked in)
+data/processed/
+data/raw/
+
+# MLflow local artifacts
+mlruns/
+
+# Environment files
+.env
+.env.*
+*.env
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb
+
+# pyproject lock (not committing for now)
+poetry.lock

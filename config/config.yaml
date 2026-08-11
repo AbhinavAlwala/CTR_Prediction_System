@@ -1,0 +1,254 @@
+project:
+  name: ctr_prediction
+  version: "1.0.0"
+  environment: ${ENV:production}
+
+data:
+  source:
+    click_logs: "s3://data-lake/click_logs/{dt=%%Y-%%m-%%d}/*.parquet"
+    user_profile: "s3://data-lake/user_profiles/*.parquet"
+    ad_catalog: "s3://data-lake/ad_catalog/*.parquet"
+    context_features: "s3://data-lake/context/*.parquet"
+
+  schema:
+    categorical_features:
+      - user_id
+      - ad_id
+      - campaign_id
+      - advertiser_id
+      - site_id
+      - device_type
+      - browser
+      - os
+      - geo_location
+      - hour_of_day
+      - day_of_week
+    numerical_features:
+      - user_age
+      - ad_size_width
+      - ad_size_height
+      - session_duration_sec
+      - pages_viewed
+      - user_historical_ctr
+      - ad_bid_price
+      - time_since_last_click_hrs
+    label: click
+    embedding_features:
+      - user_id: {vocab_size: 10000000, dim: 64}
+      - ad_id: {vocab_size: 5000000, dim: 64}
+      - campaign_id: {vocab_size: 500000, dim: 32}
+      - advertiser_id: {vocab_size: 100000, dim: 32}
+      - site_id: {vocab_size: 1000000, dim: 32}
+    sequence_features:
+      - user_click_history: {max_len: 50, dim: 32}
+
+  partition_col: event_date
+  validation:
+    min_records: 10000
+    null_threshold: 0.3
+    duplicate_threshold: 0.1
+
+features:
+  hashing:
+    enabled: true
+    num_buckets: 1000000
+    hash_algo: murmur3
+
+  embeddings:
+    dimension: 64
+    combiner: mean
+    max_sequence_length: 50
+    pretrained_path: null
+
+  cross_features:
+    - [user_id, ad_id]
+    - [device_type, os]
+    - [geo_location, hour_of_day]
+    - [site_id, campaign_id]
+
+  normalizer:
+    method: zscore
+    clip_range: [-3.0, 3.0]
+
+model:
+  lr:
+    enabled: true
+    penalty: l2
+    C: 1.0
+    solver: lbfgs
+    max_iter: 1000
+    class_weight: balanced
+
+  xgboost:
+    enabled: true
+    max_depth: 8
+    learning_rate: 0.05
+    n_estimators: 500
+    subsample: 0.8
+    colsample_bytree: 0.7
+    min_child_weight: 5
+    gamma: 0.1
+    reg_alpha: 0.01
+    reg_lambda: 0.1
+    scale_pos_weight: 1.0
+    eval_metric: auc
+    early_stopping_rounds: 50
+    tree_method: hist
+
+  lightgbm:
+    enabled: true
+    num_leaves: 127
+    learning_rate: 0.05
+    n_estimators: 500
+    subsample: 0.8
+    colsample_bytree: 0.7
+    min_child_samples: 20
+    reg_alpha: 0.01
+    reg_lambda: 0.1
+    scale_pos_weight: 1.0
+    boosting_type: gbdt
+    objective: binary
+    metric: auc
+    early_stopping_rounds: 50
+
+  deepfm:
+    enabled: true
+    embedding_dim: 16
+    hidden_units: [256, 128, 64]
+    dropout: 0.2
+    batch_norm: true
+    learning_rate: 0.001
+    optimizer: adam
+    fm_activation: relu
+    deep_activation: relu
+
+  wide_deep:
+    enabled: true
+    wide:
+      - cross_feature_1
+      - cross_feature_2
+      - bias_feature
+    deep:
+      embedding_dim: 16
+      hidden_units: [512, 256, 128]
+      dropout: 0.3
+      batch_norm: true
+      activation: relu
+    optimizer: adam
+    learning_rate: 0.001
+    wide_learning_rate: 0.01
+
+training:
+  test_size: 0.2
+  val_size: 0.1
+  random_state: 42
+  cv_folds: 5
+
+  class_imbalance:
+    method: focal_loss  # focal_loss, weighted_sampling, oversampling, undersampling
+    focal_loss_gamma: 2.0
+    focal_loss_alpha: 0.25
+    sampling_strategy: auto
+
+  experiment_tracking:
+    backend: mlflow
+    tracking_uri: http://mlflow-server:5000
+    experiment_name: ctr_prediction
+    auto_log: true
+
+  distributed:
+    enabled: false
+    backend: spark
+    num_workers: 4
+
+inference:
+  online:
+    host: 0.0.0.0
+    port: 8080
+    workers: 4
+    max_batch_size: 100
+    timeout_seconds: 0.05
+    cache_ttl_seconds: 300
+    model_cache_size: 2
+
+  batch:
+    batch_size: 10000
+    parallelism: 8
+    output_format: parquet
+    output_path: "s3://predictions/{model_name}/{dt=%%Y-%%m-%%d}"
+
+evaluation:
+  metrics:
+    - auc
+    - logloss
+    - accuracy
+    - precision
+    - recall
+    - f1
+    - gini
+    - ks_statistic
+    - calibration_error
+  calibration:
+    method: isotonic  # isotonic, platts
+    cv_folds: 5
+  threshold_optimization:
+    metric: f1
+    method: youden_j  # youden_j, maximized_f1, cost_based
+    cost_matrix:
+      fp_cost: 1.0
+      fn_cost: 5.0
+
+monitoring:
+  drift_detection:
+    method: psi  # psi, ks_test, wasserstein
+    psi_threshold: 0.2
+    window_size: 100000
+    alert_channels:
+      - slack
+      - pagerduty
+
+  performance:
+    evaluation_frequency_hours: 6
+    alert_threshold_auc_drop: 0.02
+    data_quality_checks: true
+    prediction_logging: true
+
+  logging:
+    predictions_table: "monitoring.predictions"
+    metrics_table: "monitoring.metrics"
+    drift_table: "monitoring.drift"
+    database: redshift
+
+mlops:
+  model_registry:
+    backend: mlflow
+    max_versions: 5
+    staging_threshold_auc: 0.75
+    production_threshold_auc: 0.78
+    auto_promote: false
+
+  ci_cd:
+    code_quality:
+      linting: true
+      type_checking: true
+      test_coverage_min: 0.8
+    model_validation:
+      requires_data_validation: true
+      requires_feature_validation: true
+      requires_bias_fairness_check: true
+
+deployment:
+  docker:
+    base_image: nvidia/cuda:12.1-runtime-ubuntu22.04
+    python_version: "3.11"
+
+  kubernetes:
+    min_replicas: 2
+    max_replicas: 10
+    cpu_request: "2"
+    memory_request: "4Gi"
+    cpu_limit: "4"
+    memory_limit: "8Gi"
+    target_cpu_utilization: 70
+    rolling_update_max_surge: 1
+    rolling_update_max_unavailable: 0
